@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Shadowfax — Land Scout</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <section id="chat">
+      <header>
+        <h1>🐎 Shadowfax</h1>
+        <p class="tagline">Land &amp; lot scout — zoning, livestock, flood, soil &amp; off-market parcels</p>
+      </header>
+      <div id="messages"></div>
+      <form id="composer">
+        <textarea id="input" rows="2" placeholder="e.g. 5+ acre lots zoned for horses near Fort Collins, CO under $300k"></textarea>
+        <button type="submit" id="send">Send</button>
+      </form>
+      <div id="status"></div>
+    </section>
+    <section id="mapwrap">
+      <div id="map"></div>
+    </section>
+  </div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

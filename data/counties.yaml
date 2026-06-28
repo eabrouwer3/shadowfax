@@ -1,0 +1,64 @@
+# Deep-dive county configuration
+# =================================
+# County zoning/parcel data is fragmented — every county hosts its own GIS.
+# This file wires the EXACT ArcGIS/Esri REST endpoints for the area(s) you care
+# about, so parcel & zoning tools return rich local data without a paid API.
+#
+# For everywhere else, set REGRID_API_TOKEN (nationwide) and parcel tools work
+# without any entry here. Federal tools (flood/soil/terrain/demographics) always
+# work — they need no configuration.
+#
+# HOW TO WIRE A COUNTY
+# --------------------
+# 1. Find your county's ArcGIS REST services directory. Search:
+#       "<your county> GIS ArcGIS REST services parcels"
+#    It looks like:  https://<host>/arcgis/rest/services/<Folder>/<Name>/MapServer
+#    or an ArcGIS Online feature service: https://services.arcgis.com/<org>/arcgis/rest/services/<Name>/FeatureServer
+# 2. Open it in a browser, find the PARCEL layer (and ZONING layer if separate),
+#    and note its numeric layer id, e.g. .../MapServer/0
+# 3. Click the layer, scroll to "Fields", and map your column names below.
+# 4. The url must be the layer URL ending in the layer id (the code appends /query).
+#
+# Verify a layer with curl:
+#   curl "https://<host>/.../MapServer/0/query?where=1=1&outFields=*&f=geojson&resultRecordCount=1"
+
+counties:
+  # ----- EXAMPLE (replace host/fields with your county's verified values) -----
+  "Larimer County, CO":
+    arcgis:
+      # Parcel layer URL ending in the layer id. REPLACE with a verified endpoint.
+      url: "https://maps.larimer.org/arcgis/rest/services/Parcels/MapServer/0"
+      out_fields: "*"
+      field_map:
+        apn: "PARCEL_NO"        # assessor parcel number
+        owner: "OWNER_NAME"
+        address: "SITUS_ADDR"   # situs / site address
+        zoning: "ZONING"
+        acreage: "GIS_ACRES"    # numeric acreage column (used in WHERE filters)
+        land_use: "LAND_USE"
+    # Optional separate zoning layer (if zoning isn't on the parcel layer).
+    zoning_arcgis:
+      url: "https://maps.larimer.org/arcgis/rest/services/Zoning/MapServer/0"
+      out_fields: "*"
+      field_map:
+        zoning: "ZONE"
+        description: "ZONE_DESC"
+
+  # ----- TEMPLATE: copy this block, rename, and fill in -----
+  # "Your County, ST":
+  #   arcgis:
+  #     url: "https://<host>/arcgis/rest/services/<Name>/FeatureServer/0"
+  #     out_fields: "*"
+  #     field_map:
+  #       apn: "<column>"
+  #       owner: "<column>"
+  #       address: "<column>"
+  #       zoning: "<column>"
+  #       acreage: "<numeric column>"
+  #       land_use: "<column>"
+  #   zoning_arcgis:
+  #     url: "https://<host>/arcgis/rest/services/<Zoning>/FeatureServer/0"
+  #     out_fields: "*"
+  #     field_map:
+  #       zoning: "<column>"
+  #       description: "<column>"
