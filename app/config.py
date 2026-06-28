@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     voyage_model: str = "voyage-3-lite"  # 512-dim
 
     # Deep-dive area
-    priority_county: str = "Larimer County, CO"
+    priority_county: str = "Wasatch County, UT"
 
     # Models
     agent_model: str = "claude-sonnet-4-6"

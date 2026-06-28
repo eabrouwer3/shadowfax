@@ -8,43 +8,59 @@
 # without any entry here. Federal tools (flood/soil/terrain/demographics) always
 # work — they need no configuration.
 #
-# HOW TO WIRE A COUNTY
-# --------------------
-# 1. Find your county's ArcGIS REST services directory. Search:
-#       "<your county> GIS ArcGIS REST services parcels"
-#    It looks like:  https://<host>/arcgis/rest/services/<Folder>/<Name>/MapServer
-#    or an ArcGIS Online feature service: https://services.arcgis.com/<org>/arcgis/rest/services/<Name>/FeatureServer
-# 2. Open it in a browser, find the PARCEL layer (and ZONING layer if separate),
-#    and note its numeric layer id, e.g. .../MapServer/0
-# 3. Click the layer, scroll to "Fields", and map your column names below.
-# 4. The url must be the layer URL ending in the layer id (the code appends /query).
+# UTAH (the configured deep-dive area: Heber Valley / Wasatch + Salt Lake) is
+# wired below using UGRC's statewide LIR (Land Information Records) parcels.
+# Every Utah county follows the same hosted pattern and the same field schema:
+#   https://services1.arcgis.com/99lidPhWCzftIe9K/arcgis/rest/services/Parcels_<County>_LIR/FeatureServer/0
+# Multi-word counties drop the space, e.g. Parcels_SaltLake_LIR.
 #
-# Verify a layer with curl:
-#   curl "https://<host>/.../MapServer/0/query?where=1=1&outFields=*&f=geojson&resultRecordCount=1"
+# NOTE on Utah LIR fields: the LIR layers DO have parcel id, address, acreage,
+# property class (land use) and market value — but they DO NOT include owner name
+# or a zoning code. So:
+#   * off-market ownership in Utah needs REGRID_API_TOKEN, and
+#   * zoning is answered via the web_search tool + the RAG knowledge base
+#     (ingest the county/municipal code with `python -m app.rag.ingest`).
+#
+# HOW TO WIRE ANOTHER COUNTY (outside Utah)
+# -----------------------------------------
+# 1. Find your county's ArcGIS REST services directory:
+#       "<your county> GIS ArcGIS REST services parcels"
+# 2. Open the PARCEL layer, note its numeric layer id (e.g. .../FeatureServer/0),
+#    and map your column names below.
+# 3. The url must be the layer URL ending in the layer id (code appends /query).
+# Verify with:
+#   curl "https://<host>/.../FeatureServer/0/query?where=1=1&outFields=*&f=geojson&resultRecordCount=1"
 
 counties:
-  # ----- EXAMPLE (replace host/fields with your county's verified values) -----
-  "Larimer County, CO":
+  # ----- Heber Valley -----
+  "Wasatch County, UT":
     arcgis:
-      # Parcel layer URL ending in the layer id. REPLACE with a verified endpoint.
-      url: "https://maps.larimer.org/arcgis/rest/services/Parcels/MapServer/0"
+      url: "https://services1.arcgis.com/99lidPhWCzftIe9K/arcgis/rest/services/Parcels_Wasatch_LIR/FeatureServer/0"
       out_fields: "*"
       field_map:
-        apn: "PARCEL_NO"        # assessor parcel number
-        owner: "OWNER_NAME"
-        address: "SITUS_ADDR"   # situs / site address
-        zoning: "ZONING"
-        acreage: "GIS_ACRES"    # numeric acreage column (used in WHERE filters)
-        land_use: "LAND_USE"
-    # Optional separate zoning layer (if zoning isn't on the parcel layer).
-    zoning_arcgis:
-      url: "https://maps.larimer.org/arcgis/rest/services/Zoning/MapServer/0"
-      out_fields: "*"
-      field_map:
-        zoning: "ZONE"
-        description: "ZONE_DESC"
+        apn: "PARCEL_ID"
+        address: "PARCEL_ADD"
+        acreage: "PARCEL_ACRES"
+        land_use: "PROP_CLASS"
+        # owner / zoning: not present in Utah LIR (see note above)
 
-  # ----- TEMPLATE: copy this block, rename, and fill in -----
+  "Salt Lake County, UT":
+    arcgis:
+      url: "https://services1.arcgis.com/99lidPhWCzftIe9K/arcgis/rest/services/Parcels_SaltLake_LIR/FeatureServer/0"
+      out_fields: "*"
+      field_map:
+        apn: "PARCEL_ID"
+        address: "PARCEL_ADD"
+        acreage: "PARCEL_ACRES"
+        land_use: "PROP_CLASS"
+
+  # ----- Other Utah counties: copy a block above and swap the county name in -----
+  # "Summit County, UT":   Parcels_Summit_LIR
+  # "Utah County, UT":     Parcels_Utah_LIR
+  # "Davis County, UT":    Parcels_Davis_LIR
+  # (same field_map; verify the service name resolves with the curl above)
+
+  # ----- TEMPLATE for non-Utah counties (separate parcel + zoning layers) -----
   # "Your County, ST":
   #   arcgis:
   #     url: "https://<host>/arcgis/rest/services/<Name>/FeatureServer/0"

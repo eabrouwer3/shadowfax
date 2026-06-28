@@ -60,18 +60,25 @@ Postgres + pgvector you get persistent caching and the ordinance knowledge base.
 | `VOYAGE_API_KEY` | – | Only if `EMBEDDINGS=voyage` |
 | `PRIORITY_COUNTY` | – | Your deep-dive area (wire endpoints in `data/counties.yaml`) |
 
-### Wiring your deep-dive county
+### Deep-dive area: Utah (Heber Valley / Wasatch + Salt Lake)
 
-Parcel/zoning data is per-county. Open `data/counties.yaml` and follow the
-instructions to add your county's ArcGIS endpoint + field mappings. Federal tools
-(flood/soil/terrain/demographics) need no configuration. For everywhere else, set
-`REGRID_API_TOKEN`.
+Out of the box, `data/counties.yaml` wires Utah parcels via UGRC's statewide LIR
+service (Wasatch and Salt Lake configured; any UT county is a one-line copy using
+the `Parcels_<County>_LIR` pattern). Utah LIR provides parcel id, address, acreage,
+property class, and market value — but **no owner or zoning column**, so:
+
+- **Off-market ownership in Utah needs `REGRID_API_TOKEN`** (LIR omits owner).
+- **Zoning** is answered via the `web_search` tool + the RAG knowledge base —
+  ingest the relevant municipal/county code (below).
+
+For counties outside Utah, follow the template in `data/counties.yaml`. Federal
+tools (flood/soil/terrain/demographics) need no configuration anywhere.
 
 ### Loading ordinances into the knowledge base (for livestock/zoning answers)
 
 ```bash
-python -m app.rag.ingest ./my_docs --county "Larimer County, CO" \
-  --topic livestock --source "Larimer County Land Use Code"
+python -m app.rag.ingest ./my_docs --county "Wasatch County, UT" \
+  --topic livestock --source "Wasatch County Land Use Code"
 ```
 (Requires `DATABASE_URL` with pgvector.)
 
