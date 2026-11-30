@@ -1,0 +1,14 @@
+# Local Postgres with pgvector for development:  docker compose up -d db
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: shadowfax
+      POSTGRES_PASSWORD: shadowfax
+      POSTGRES_DB: shadowfax
+    ports:
+      - "5432:5432"
+    volumes:
+      - shadowfax-pg:/var/lib/postgresql/data
+volumes:
+  shadowfax-pg:

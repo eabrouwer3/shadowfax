@@ -3,29 +3,78 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Shadowfax — Land Scout</title>
+  <title>Shadowfax</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <div id="app">
+    <aside id="sidebar">
+      <div class="brand">🐎 Shadowfax</div>
+      <button id="new-chat" class="primary">+ New conversation</button>
+      <nav id="conversations"></nav>
+      <div class="me">
+        <span id="me-email"></span>
+        <button id="logout" class="link">Sign out</button>
+      </div>
+    </aside>
+
     <section id="chat">
       <header>
-        <h1>🐎 Shadowfax</h1>
-        <p class="tagline">Land &amp; lot scout — zoning, livestock, flood, soil &amp; off-market parcels</p>
+        <button id="toggle-sidebar" class="icon" aria-label="Conversations">☰</button>
+        <h1 id="chat-title">New conversation</h1>
       </header>
-      <div id="messages"></div>
+      <div id="messages">
+        <div class="empty" id="empty">
+          <h2>Your home-search partner</h2>
+          <p>Tell me what you're looking for, where you work, your budget, or what you want to do with
+            the land. I'll remember it and help you through buying or building.</p>
+          <div class="suggestions">
+            <button>We want 5+ acres near Heber where we can keep pigs and chickens</button>
+            <button>Help me figure out what we can afford</button>
+            <button>Should we buy an existing home or build?</button>
+          </div>
+        </div>
+      </div>
       <form id="composer">
-        <textarea id="input" rows="2" placeholder="e.g. 5+ acre vacant lots in Heber Valley, UT good for horses — check flood &amp; soil"></textarea>
-        <button type="submit" id="send">Send</button>
+        <textarea id="input" rows="2" placeholder="Ask anything about your search…"></textarea>
+        <button type="submit" id="send" class="primary">Send</button>
       </form>
       <div id="status"></div>
     </section>
-    <section id="mapwrap">
-      <div id="map"></div>
+
+    <section id="panel">
+      <div class="tabs" role="tablist">
+        <button data-tab="map" class="active">Map</button>
+        <button data-tab="profile">Profile</button>
+        <button data-tab="notes">Notes</button>
+      </div>
+      <div class="tab-body" id="tab-map"><div id="map"></div></div>
+      <div class="tab-body hidden" id="tab-profile">
+        <div class="tab-actions">
+          <button id="edit-profile" class="link">Edit</button>
+        </div>
+        <div id="profile-view"></div>
+        <div id="profile-edit" class="hidden">
+          <p class="hint">Edit the JSON directly. Changes are validated and logged.</p>
+          <textarea id="profile-json" spellcheck="false"></textarea>
+          <div class="row">
+            <button id="save-profile" class="primary">Save</button>
+            <button id="cancel-profile" class="link">Cancel</button>
+            <span id="profile-error" class="error"></span>
+          </div>
+        </div>
+        <h3>Recent changes</h3>
+        <ul id="profile-history" class="history"></ul>
+      </div>
+      <div class="tab-body hidden" id="tab-notes">
+        <ul id="notes" class="notes"></ul>
+      </div>
     </section>
   </div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

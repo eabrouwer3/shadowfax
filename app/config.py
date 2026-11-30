@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     # Required
     anthropic_api_key: str = ""
 
-    # Optional infra
+    # Infra. Postgres is required for memory, auth and conversations.
     database_url: str | None = None
     regrid_api_token: str | None = None
 
@@ -25,9 +25,22 @@ class Settings(BaseSettings):
     # Deep-dive area
     priority_county: str = "Wasatch County, UT"
 
-    # Models
-    agent_model: str = "claude-sonnet-4-6"
-    subtask_model: str = "claude-haiku-4-5"
+    # Models: the main agent and the cheap subtask/specialist model.
+    agent_model: str = "claude-sonnet-5-5"
+    subtask_model: str = "claude-haiku-5-5"
+    agent_effort: str = "medium"
+
+    # Auth / email
+    app_base_url: str = "http://localhost:8000"
+    # Comma-separated emails allowed to sign in. When set, all of them share one
+    # household. When empty, anyone can sign in and gets their own household.
+    allowed_emails: str = ""
+    resend_api_key: str | None = None
+    email_from: str = "Shadowfax <shadowfax@example.com>"
+    # Local development only: return the magic link in the API response
+    # instead of emailing it. Never enable in production.
+    dev_login: bool = False
+    session_days: int = 30
 
     # Server
     port: int = 8000
@@ -43,11 +56,19 @@ class Settings(BaseSettings):
     @property
     def user_agent(self) -> str:
         # Many free public APIs (Nominatim, USGS) require a descriptive UA with contact info.
-        return f"shadowfax-land-agent/0.1 ({self.contact_email})"
+        return f"shadowfax-home-agent/0.2 ({self.contact_email})"
 
     @property
     def has_db(self) -> bool:
         return bool(self.database_url)
+
+    @property
+    def allowed_email_list(self) -> list[str]:
+        return [e.strip().lower() for e in self.allowed_emails.split(",") if e.strip()]
+
+    @property
+    def secure_cookies(self) -> bool:
+        return self.app_base_url.startswith("https://")
 
 
 @lru_cache

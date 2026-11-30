@@ -1,63 +1,85 @@
-# 🐎 Shadowfax — Land / Lot / Home Discovery Agent
+# 🐎 Shadowfax: a personal home-search agent
 
-Shadowfax is an AI agent that helps you find the perfect piece of land or home by
-going beyond price/beds/baths/acreage to the signals that actually matter for
-land: **zoning, livestock & agricultural allowance, flood risk, soil &
-agricultural capability, terrain, and ownership — including off-market parcels**
-surfaced from public records.
+Shadowfax is an AI agent you chat with about anything in your home search. It
+remembers your household (jobs, finances, budget, goals, must-haves like "we want
+to keep pigs") across conversations, and helps you through buying an existing
+home or buying land and building one.
 
-It's built to be **cheap to run on your own money**: free public data first,
-Claude **Sonnet 4.6** for reasoning with **Haiku 4.5** for cheap subtasks, prompt
-caching, a Postgres-backed HTTP cache, and Railway scale-to-zero.
+The land tools go beyond price, beds and baths to **zoning, livestock and
+agricultural allowance, flood risk, soil, terrain and ownership**, including
+off-market parcels from public records.
 
-## What it can do
+**Status:** Phase 1 of the [roadmap](docs/ROADMAP.md) is built: login, saved
+conversations, and a persistent household profile the agent keeps up to date.
+Next up are affordability and financing, listing search with alerts, commute
+and area comparison, buy/build process guidance, and builder research.
 
-- **Parcel search & lookup** — Regrid (if a token is set, nationwide) or free
-  county ArcGIS data; returns ownership for off-market discovery.
-- **Zoning lookup** — county zoning layer + ordinance context from the knowledge base.
-- **Livestock / ag-animal allowance** — verdict + constraints from zoning + ingested
-  ordinances, with a web-search fallback.
-- **Flood risk** (FEMA NFHL), **soil report** (USDA SSURGO), **terrain/elevation**
-  (USGS), **demographics** (US Census ACS) — all free, nationwide, no config.
-- **Web chat UI** with a live **Leaflet map** of results.
-- **MCP server** so the same tools work in Claude Desktop and other MCP clients.
+## What it can do today
+
+- **Remembers you.** The agent records facts as you mention them into a
+  structured household profile (people and jobs, finances, goals, criteria,
+  places, journey stage, open questions) plus freeform notes. Every change is
+  logged with when and why. You can see and edit the profile in the side panel.
+- **Saved conversations.** Pick up any past conversation; the agent always sees
+  the latest profile.
+- **Land research.** Parcel search and lookup (Regrid or county ArcGIS),
+  zoning, livestock allowance, FEMA flood, USDA soil, USGS terrain, Census
+  demographics, and web search. Results show on a map.
+- **Household login.** Magic-link email sign-in. Everyone on the allow-list
+  shares one household profile.
 
 ## Architecture
 
 ```
-FastAPI (app/main.py)
-  └─ /api/chat  → app/agent.py   manual Sonnet 4.6 tool-use loop (SSE streaming)
-                   ├─ app/tools/*        parcels, zoning, livestock, federal, geo
-                   ├─ app/clients/*      Anthropic + cached httpx
-                   └─ app/rag/*          pgvector knowledge base (fastembed | Voyage)
-web/                 chat UI + Leaflet map
-data/counties.yaml   deep-dive county ArcGIS endpoints
-app/mcp.py           MCP server exposing the same tools
+FastAPI (app/main.py)        auth, chat (SSE), profile/notes/conversation APIs
+  app/agent.py               main agent: loads transcript + profile, runs the loop
+  app/specialists/base.py    shared tool-use loop (main agent + future specialists)
+  app/memory/                profile model + patch logic, Postgres store
+  app/auth.py                magic links (Resend) + cookie sessions
+  app/tools/*                memory tools + land/data tools
+  app/rag/*                  pgvector ordinance knowledge base (optional)
+web/                         chat UI, profile/notes panels, Leaflet map
+app/mcp.py                   MCP server exposing the data tools
 ```
+
+Each conversation is stored as the exact API transcript and replayed
+append-only, so prompt caching keeps working across turns. When the profile
+changes, the agent gets a fresh snapshot as a mid-conversation system message.
 
 ## Quick start (local)
 
 ```bash
+docker compose up -d db                 # Postgres + pgvector on :5432
 python -m venv .venv && source .venv/bin/activate
-pip install .
-cp .env.example .env       # set ANTHROPIC_API_KEY at minimum
+pip install -e ".[dev]"
+cp .env.example .env                    # set ANTHROPIC_API_KEY and ALLOWED_EMAILS
 python -m uvicorn app.main:app --reload
-# open http://localhost:8000
+# open http://localhost:8000. With DEV_LOGIN=true the sign-in link is shown on the page.
 ```
 
-Postgres is optional locally — without `DATABASE_URL` the HTTP cache falls back to
-memory and the RAG knowledge base is disabled (everything else works). With
-Postgres + pgvector you get persistent caching and the ordinance knowledge base.
+### Tests
+
+```bash
+pytest                                                   # pure tests only
+TEST_DATABASE_URL=postgresql://... pytest                # + DB/API tests (scratch DB, gets truncated)
+```
+
+The API tests drive the full agent loop with a scripted fake Anthropic client,
+so they don't call the API.
 
 ### Configuration (`.env`)
 
 | Variable | Required | Notes |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | ✅ | Agent + subtasks |
-| `DATABASE_URL` | – | Postgres w/ pgvector; enables cache + RAG |
+| `DATABASE_URL` | ✅ | Postgres. pgvector optional (enables the ordinance knowledge base) |
+| `ALLOWED_EMAILS` | ✅ in prod | Who can sign in; they share one household. Empty = anyone, own household each |
+| `APP_BASE_URL` | ✅ in prod | Public URL, used in sign-in links. `https://` turns on secure cookies |
+| `RESEND_API_KEY`, `EMAIL_FROM` | ✅ in prod | Sends the sign-in emails |
+| `DEV_LOGIN` | – | Local only: show the sign-in link instead of emailing it |
+| `AGENT_MODEL` / `SUBTASK_MODEL` / `AGENT_EFFORT` | – | Default `claude-sonnet-5-5` / `claude-haiku-5-5` / `medium` |
 | `REGRID_API_TOKEN` | – | Nationwide parcel/ownership data; else free county sources |
-| `EMBEDDINGS` | – | `fastembed` (default, free) or `voyage` |
-| `VOYAGE_API_KEY` | – | Only if `EMBEDDINGS=voyage` |
+| `EMBEDDINGS`, `VOYAGE_API_KEY` | – | `fastembed` (default, free) or `voyage` |
 | `PRIORITY_COUNTY` | – | Your deep-dive area (wire endpoints in `data/counties.yaml`) |
 
 ### Deep-dive area: Utah (Heber Valley / Wasatch + Salt Lake)
@@ -88,23 +110,26 @@ python -m app.rag.ingest ./my_docs --county "Wasatch County, UT" \
 python -m app.mcp        # stdio MCP server exposing the data tools
 ```
 
+The MCP server exposes the stateless land tools only; memory tools need a
+signed-in household.
+
 ## Deploy to Railway
 
-1. Add a **Postgres** service (use a pgvector-enabled template, e.g. "pgvector").
-2. Add this repo as a service — it builds from the `Dockerfile` (`railway.json`).
-3. Set env vars (`ANTHROPIC_API_KEY`, optionally `REGRID_API_TOKEN`,
-   `PRIORITY_COUNTY`). `DATABASE_URL` is provided by the Postgres service.
-4. Enable **serverless / scale-to-zero** to keep idle cost near zero.
-
-On first use the agent downloads the small fastembed model (~100 MB) for the
-knowledge base; subsequent runs are warm.
+1. Add a **Postgres** service (a pgvector-enabled template, e.g. "pgvector").
+2. Add this repo as a service. It builds from the `Dockerfile` (`railway.json`).
+3. Set `ANTHROPIC_API_KEY`, `ALLOWED_EMAILS`, `APP_BASE_URL` (your Railway
+   domain), `RESEND_API_KEY` and `EMAIL_FROM` (a Resend-verified domain), and
+   optionally `REGRID_API_TOKEN` and `PRIORITY_COUNTY`. `DATABASE_URL` comes
+   from the Postgres service.
+4. Serverless / scale-to-zero keeps idle cost near zero.
 
 ## Cost notes
 
-- Free data sources are tried first; Regrid only when a token is set.
-- External lookups are cached in Postgres (1-week TTL) so repeats don't re-bill APIs.
-- Prompt caching on the system+tools prefix; Haiku handles cheap classification;
-  `effort: medium` on the agent. Token usage is shown under the chat box.
+- Free data sources first; Regrid only when a token is set.
+- External lookups are cached in Postgres (1-week TTL).
+- The system prompt, tools and conversation so far are prompt-cached; the
+  agent runs at `effort: medium`. Token usage is shown under the chat box.
+- Server-side refusal fallback is enabled on the agent model.
 
-> Automated zoning/livestock reads are a starting point — always confirm with the
+> Automated zoning/livestock reads are a starting point. Always confirm with the
 > county before relying on them for a purchase.

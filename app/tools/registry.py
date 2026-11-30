@@ -1,19 +1,26 @@
 """Tool registry: JSON-Schema definitions + dispatch map shared by the web agent
-and the MCP server."""
+and the MCP server.
+
+Two kinds of tools:
+- Data tools (parcels, zoning, flood...) are stateless and take only their args.
+- Memory tools read or write the household's data and also take a ToolContext.
+"""
 from __future__ import annotations
 
 from typing import Any, Awaitable, Callable
 
 from app.tools.federal import demographics, flood_risk, soil_report, terrain
+from app.tools.context import ToolContext
 from app.tools.geo import geocode
 from app.tools.livestock import livestock_allowed
+from app.tools.memory_tools import MEMORY_DISPATCH, MEMORY_TOOL_SCHEMAS
 from app.tools.parcels import parcel_lookup, parcel_search
 from app.tools.zoning import zoning_lookup
 
 # --------------------------------------------------------------------------- #
 # Tool schemas (Anthropic tool-use format)
 # --------------------------------------------------------------------------- #
-TOOL_SCHEMAS: list[dict[str, Any]] = [
+DATA_TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "name": "geocode",
         "description": "Resolve a place name or address to coordinates and a bounding box.",
@@ -123,6 +130,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
 ]
 
+TOOL_SCHEMAS: list[dict[str, Any]] = [*MEMORY_TOOL_SCHEMAS, *DATA_TOOL_SCHEMAS]
+
 # --------------------------------------------------------------------------- #
 # Dispatch
 # --------------------------------------------------------------------------- #
@@ -139,11 +148,18 @@ DISPATCH: dict[str, Callable[..., Awaitable[Any]]] = {
 }
 
 
-async def run_tool(name: str, args: dict[str, Any]) -> Any:
-    fn = DISPATCH.get(name)
-    if fn is None:
-        return {"error": f"Unknown tool: {name}"}
+CONTEXT_DISPATCH: dict[str, Callable[..., Awaitable[Any]]] = {**MEMORY_DISPATCH}
+
+
+async def run_tool(name: str, args: dict[str, Any], ctx: ToolContext | None = None) -> Any:
     try:
+        if name in CONTEXT_DISPATCH:
+            if ctx is None:
+                return {"error": f"{name} needs a signed-in household"}
+            return await CONTEXT_DISPATCH[name](ctx, **args)
+        fn = DISPATCH.get(name)
+        if fn is None:
+            return {"error": f"Unknown tool: {name}"}
         return await fn(**args)
     except TypeError as e:
         return {"error": f"Bad arguments for {name}: {e}"}

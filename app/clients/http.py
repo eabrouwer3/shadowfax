@@ -60,7 +60,7 @@ async def _cache_get(key: str, ttl: int) -> Any | None:
             key,
         )
         if row and (time.time() - row["ts"]) < ttl:
-            return json.loads(row["response"])
+            return row["response"]  # JSONB codec decodes to Python
         return None
     hit = _mem_cache.get(key)
     if hit and hit[0] > time.time():
@@ -76,7 +76,7 @@ async def _cache_put(key: str, value: Any, ttl: int) -> None:
             "VALUES ($1, $2, now()) "
             "ON CONFLICT (key) DO UPDATE SET response = $2, created_at = now()",
             key,
-            json.dumps(value),
+            value,  # JSONB codec encodes
         )
     else:
         _mem_cache[key] = (time.time() + ttl, value)

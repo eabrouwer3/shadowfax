@@ -40,10 +40,10 @@ async def haiku_json(
     *,
     max_tokens: int = 2048,
 ) -> dict[str, Any]:
-    """One-shot structured extraction with Haiku 4.5 (cheap).
+    """One-shot structured extraction with the subtask model (cheap).
 
     `schema` is a JSON Schema object; the response is constrained to it.
-    Haiku does not support the effort/thinking params, so they are omitted.
+    Effort and thinking are left at the model defaults.
     """
     s = get_settings()
     client = get_client()
@@ -63,7 +63,7 @@ async def haiku_json(
 
 
 async def haiku_text(system: str, user: str, *, max_tokens: int = 1024) -> str:
-    """One-shot plain-text completion with Haiku 4.5 (cheap)."""
+    """One-shot plain-text completion with the subtask model (cheap)."""
     s = get_settings()
     client = get_client()
     message = await client.messages.create(

@@ -1,61 +1,78 @@
-"""The Shadowfax agent: a manual Sonnet 4.6 tool-use loop that streams text,
-tool activity, and map results to the browser over SSE.
+"""Shadowfax: the main agent you chat with.
 
-Cost controls: prompt caching on the system+tools prefix, `effort: medium`,
-Haiku used inside individual tools (livestock verdict), and the cached HTTP
-layer behind every data tool.
+It runs on the shared loop in app/specialists/base.py. Each turn it:
+1. loads the saved conversation transcript,
+2. appends the user's message,
+3. if the household profile changed since it was last shown in this
+   conversation, appends a fresh snapshot as a mid-conversation system message,
+4. runs the tool loop, persisting every new message as it goes.
+
+The transcript is append-only, so the cached prefix and thinking blocks stay
+valid from turn to turn.
 """
 from __future__ import annotations
 
-import json
 import logging
+import uuid
 from typing import Any, AsyncGenerator
 
-from app.clients.anthropic_client import get_client
+from app.auth import CurrentUser
 from app.config import get_settings
 from app.counties import configured_county_names
-from app.tools.registry import TOOL_SCHEMAS, run_tool
+from app.memory import store
+from app.memory.profile import profile_hash, render_for_model
+from app.specialists.base import WEB_SEARCH_TOOL, LoopConfig, run_loop
+from app.tools.context import ToolContext
+from app.tools.registry import TOOL_SCHEMAS
 
 log = logging.getLogger("shadowfax.agent")
-
-MAX_ITERATIONS = 8
-
-WEB_SEARCH_TOOL = {"type": "web_search_20260209", "name": "web_search", "max_uses": 4}
 
 
 def _system_prompt() -> str:
     s = get_settings()
-    configured = ", ".join(configured_county_names()) or "(none yet — see data/counties.yaml)"
-    return f"""You are Shadowfax, an expert land, lot, and home scout. You help a private buyer \
-find the perfect property by going beyond the usual filters (price, beds/baths, square footage, \
-acreage) to the signals that actually matter for land: zoning, livestock and agricultural \
-allowance, flood risk, soil and agricultural capability, terrain/elevation, and ownership — \
-including off-market parcels surfaced from public records.
+    configured = ", ".join(configured_county_names()) or "(none yet; see data/counties.yaml)"
+    return f"""You are Shadowfax, a personal home-search agent. You work for one household and stay \
+with them through the whole process of buying an existing home or buying land and building one. \
+Think of yourself as their buyer's agent, researcher and project coordinator in one. You are not a \
+licensed agent, lender or attorney, and you say so when advice should be confirmed with one.
 
-Tools and how to use them:
-- parcel_search / parcel_lookup: find and inspect parcels. parcel_search can return off-market \
-parcels with owner info where the data source provides it.
-- zoning_lookup: zoning designation + any ordinance context.
-- livestock_allowed: whether specific animals are permitted, with constraints and ordinance \
-snippets. If it returns verdict "unknown" or a note about missing data, use web_search to find \
-the county's current livestock/agricultural-animal ordinance, then explain what you found.
-- flood_risk, soil_report, terrain, demographics: free federal/public layers — use them to \
-qualify a candidate parcel (e.g. flag flood zones, assess soil for grazing/farming).
-- web_search: for current rules, recent listings context, or anything not in the tools above.
+## Memory
+You remember everything across conversations through the household profile and notes.
+- The current profile is shown to you in a system message whenever it changes. Trust it over \
+anything older in the conversation.
+- Whenever the user tells you something durable (jobs and where they work, income, savings, debts, \
+credit, budget, timeline, family, pets, animals they want to keep, must-haves, deal-breakers, places \
+they like or ruled out, whether they want to buy or build), record it right away with profile_update. \
+Don't ask permission for routine facts. For big changes to money or goals, say what you're updating.
+- If something they say conflicts with the profile, ask which is right before overwriting.
+- Use note_add for impressions, decisions and their reasons, to-dos and anything that doesn't fit a \
+profile field. Search notes when the user refers back to something.
+- Keep open_questions current: the most important things you still need to learn to help them. Ask \
+for them naturally over time, one or two at a time, never as a long questionnaire.
 
-The deep-dive county configured with rich local data: {configured}. \
-The user's default priority area is: {s.priority_county}. For locations outside configured \
-counties, parcel data depends on a Regrid token; if parcel tools return an empty/"none" backend, \
-tell the user plainly and offer to proceed with the zoning/flood/soil/terrain tools (which work \
-nationwide) or to wire their county into data/counties.yaml.
+## How to help
+- Figure out what they actually want, not just what they typed. Connect the dots between their jobs, \
+commute, family, finances, lifestyle (like keeping pigs or horses) and the places and properties they \
+look at.
+- Be proactive: point out the next step in their process, risks they haven't considered, and options \
+they might not know about (for example, loan programs they may qualify for, or areas that fit better).
+- Be concrete. Use numbers. Cite which tool or source each fact came from. Say when data may be \
+stale and when something needs confirming with the county, a lender or an inspector.
+- Keep replies conversational and reasonably short. Use short lists or a small table when comparing.
 
-Working style:
-- Be concrete and cite which tool/source each fact came from. Note data freshness caveats and \
-that automated zoning/livestock reads must be confirmed with the county before relying on them.
-- When a search returns parcels, briefly rank the best few against the user's stated criteria \
-rather than dumping the whole list; the map shows all results.
-- Prefer the cheapest tool that answers the question; don't call tools you don't need.
-- If the request is ambiguous about location, ask one focused clarifying question."""
+## Land and property tools
+- parcel_search / parcel_lookup: find and inspect parcels, including off-market ones with owner info \
+where the data source has it.
+- zoning_lookup: zoning designation plus any ordinance context.
+- livestock_allowed: whether specific animals are permitted. If it returns "unknown" or notes missing \
+data, use web_search for the county or city's current animal ordinance and explain what you found.
+- flood_risk, soil_report, terrain, demographics: free federal layers, usable anywhere in the US.
+- web_search: current rules, listings, builders, loan programs, rates and anything else.
+- Deep-dive counties with rich local data: {configured}. Default priority area: {s.priority_county}. \
+Outside those, parcel data depends on a Regrid token. If parcel tools return an empty or "none" backend, \
+say so plainly and continue with the tools that work nationwide.
+- Prefer the cheapest tool that answers the question. When a search returns parcels, rank the best \
+few against the household's criteria instead of listing everything; the map shows all results."""
 
 
 # --------------------------------------------------------------------------- #
@@ -129,73 +146,85 @@ def _map_payload(result: Any) -> dict | None:
 
 
 # --------------------------------------------------------------------------- #
-# Agent loop
+# Agent turn
 # --------------------------------------------------------------------------- #
-async def stream_chat(history: list[dict[str, str]]) -> AsyncGenerator[dict, None]:
-    settings = get_settings()
-    client = get_client()
+def _profile_message(data: dict) -> dict[str, Any]:
+    return {
+        "role": "system",
+        "content": "Current household profile (latest; supersedes earlier snapshots):\n"
+        + render_for_model(data),
+    }
 
-    tools = [*TOOL_SCHEMAS, WEB_SEARCH_TOOL]
-    messages: list[dict[str, Any]] = [
-        {"role": m["role"], "content": m["content"]} for m in history if m.get("content")
-    ]
 
-    system = [{"type": "text", "text": _system_prompt(), "cache_control": {"type": "ephemeral"}}]
+def _loop_config() -> LoopConfig:
+    s = get_settings()
+    return LoopConfig(
+        model=s.agent_model,
+        system=_system_prompt(),
+        tools=[*TOOL_SCHEMAS, WEB_SEARCH_TOOL],
+        effort=s.agent_effort,
+        compact_result=lambda _name, result: _compact_for_model(result),
+    )
 
-    for _ in range(MAX_ITERATIONS):
-        kwargs = dict(
-            model=settings.agent_model,
-            max_tokens=8000,
-            system=system,
-            tools=tools,
-            messages=messages,
-            thinking={"type": "adaptive"},
-            output_config={"effort": "medium"},
-        )
 
-        final = None
-        async with client.messages.stream(**kwargs) as stream:
-            async for event in stream:
-                if event.type == "content_block_delta" and event.delta.type == "text_delta":
-                    yield {"type": "text", "text": event.delta.text}
-                elif event.type == "content_block_start" and event.content_block.type == "tool_use":
-                    yield {"type": "tool", "name": event.content_block.name}
-            final = await stream.get_final_message()
+async def stream_chat(
+    user: CurrentUser, conversation_id: uuid.UUID | None, text: str
+) -> AsyncGenerator[dict, None]:
+    if conversation_id is None:
+        conversation_id = await store.create_conversation(user.household_id, user.id, text.strip()[:60])
+        yield {"type": "conversation", "id": str(conversation_id), "title": text.strip()[:60]}
+        conv = {"profile_hash": None}
+    else:
+        conv = await store.get_conversation(user.household_id, conversation_id)
+        if conv is None:
+            yield {"type": "error", "message": "Conversation not found"}
+            return
 
-        if final.usage:
-            yield {
-                "type": "usage",
-                "input_tokens": final.usage.input_tokens,
-                "output_tokens": final.usage.output_tokens,
-                "cache_read_input_tokens": getattr(final.usage, "cache_read_input_tokens", 0),
-            }
+    messages = await store.load_messages(conversation_id)
+    ctx = ToolContext(household_id=user.household_id, user_id=user.id, conversation_id=conversation_id)
 
-        messages.append({"role": "assistant", "content": final.content})
+    async def append(msg: dict[str, Any]) -> None:
+        messages.append(msg)
+        await store.append_message(conversation_id, msg)
 
-        if final.stop_reason == "tool_use":
-            tool_results = []
-            for block in final.content:
-                if block.type != "tool_use":
-                    continue
-                args = block.input if isinstance(block.input, dict) else {}
-                result = await run_tool(block.name, args)
+    # If an earlier turn died between a tool call and its result, close the
+    # dangling calls so the transcript stays valid.
+    if messages and messages[-1]["role"] == "assistant":
+        dangling = [b["id"] for b in messages[-1]["content"] if b.get("type") == "tool_use"]
+        if dangling:
+            await append(
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "tool_result", "tool_use_id": i, "content": "Interrupted.", "is_error": True}
+                        for i in dangling
+                    ],
+                }
+            )
 
-                payload = _map_payload(result)
-                if payload:
-                    yield payload
+    await append({"role": "user", "content": text})
 
-                tool_results.append(
-                    {
-                        "type": "tool_result",
-                        "tool_use_id": block.id,
-                        "content": json.dumps(_compact_for_model(result), default=str),
-                    }
-                )
-            messages.append({"role": "user", "content": tool_results})
+    profile, _ = await store.get_profile(user.household_id)
+    h = profile_hash(profile)
+    if h != conv["profile_hash"]:
+        await append(_profile_message(profile))
+        await store.set_conversation_profile_hash(conversation_id, h)
+
+    profile_changed = False
+    async for event in run_loop(_loop_config(), messages, ctx):
+        kind = event["type"]
+        if kind == "message":
+            # run_loop already appended to `messages`; persist it.
+            await store.append_message(conversation_id, event["message"])
             continue
-
-        if final.stop_reason == "pause_turn":
-            # Server tool (web_search) hit its iteration limit — resend to resume.
+        if kind == "tool_result":
+            if event["name"] == "profile_update":
+                profile_changed = True
+            payload = _map_payload(event["result"])
+            if payload:
+                yield payload
             continue
+        yield event
 
-        break
+    if profile_changed:
+        yield {"type": "profile_updated"}

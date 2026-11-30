@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sign in · Shadowfax</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body class="login">
+  <main class="login-card">
+    <h1>🐎 Shadowfax</h1>
+    <p class="muted">Your personal home-search agent.</p>
+    <form id="login-form">
+      <label for="email">Email</label>
+      <input id="email" type="email" required autocomplete="email" placeholder="you@example.com" />
+      <button type="submit" class="primary">Email me a sign-in link</button>
+    </form>
+    <p id="login-msg" class="muted"></p>
+  </main>
+  <script>
+    const msg = document.getElementById("login-msg");
+    if (new URLSearchParams(location.search).get("error") === "expired") {
+      msg.textContent = "That link expired or was already used. Request a new one.";
+    }
+    document.getElementById("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      msg.textContent = "Sending…";
+      try {
+        const r = await fetch("/api/auth/request", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: document.getElementById("email").value }),
+        });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.detail || "Something went wrong");
+        if (data.dev_link) {
+          msg.innerHTML = 'Dev mode: <a href="' + data.dev_link + '">sign in here</a>.';
+        } else {
+          msg.textContent = "Check your email for a sign-in link.";
+        }
+      } catch (err) {
+        msg.textContent = typeof err.message === "string" ? err.message : "Something went wrong";
+      }
+    });
+  </script>
+</body>
+</html>
