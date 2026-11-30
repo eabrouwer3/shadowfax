@@ -143,12 +143,21 @@ const TOOL_LABELS = {
   demographics: "checking demographics",
   geocode: "finding the location",
 };
+const pendingTools = {}; // name -> [elements] awaiting a result
 function addTool(name) {
   const el = document.createElement("div");
   el.className = "tool";
   el.textContent = "⚙ " + (TOOL_LABELS[name] || "using " + name) + "…";
   messagesEl.appendChild(el);
+  (pendingTools[name] = pendingTools[name] || []).push(el);
   scrollDown();
+}
+function toolDone(name, ok) {
+  const el = (pendingTools[name] || []).shift();
+  if (!el) return;
+  const label = TOOL_LABELS[name] || name;
+  el.textContent = (ok ? "✓ " : "⚠ ") + label + (ok ? "" : " (failed)");
+  el.classList.add(ok ? "ok" : "failed");
 }
 
 async function send(text) {
@@ -196,6 +205,8 @@ async function send(text) {
         } else if (evt.type === "tool") {
           addTool(evt.name);
           botEl = null; botText = ""; // text after tools starts a new bubble
+        } else if (evt.type === "tool_done") {
+          toolDone(evt.name, evt.ok);
         } else if (evt.type === "results") {
           plotResults(evt);
         } else if (evt.type === "profile_updated") {

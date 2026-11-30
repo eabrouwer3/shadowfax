@@ -22,9 +22,11 @@ and area comparison, buy/build process guidance, and builder research.
   logged with when and why. You can see and edit the profile in the side panel.
 - **Saved conversations.** Pick up any past conversation; the agent always sees
   the latest profile.
-- **Land research.** Parcel search and lookup (Regrid or county ArcGIS),
-  zoning, livestock allowance, FEMA flood, USDA soil, USGS terrain, Census
-  demographics, and web search. Results show on a map.
+- **Land research.** Parcel search and lookup (county assessor data, or
+  Regrid), zoning from county zoning layers with ordinance links, livestock
+  allowance (researches the actual ordinance on the web and caches the
+  answer), FEMA flood, USDA soil, elevation and slope, Census demographics,
+  and web search. Results show on a map.
 - **Household login.** Magic-link email sign-in. Everyone on the allow-list
   shares one household profile.
 
@@ -62,6 +64,7 @@ python -m uvicorn app.main:app --reload
 ```bash
 pytest                                                   # pure tests only
 TEST_DATABASE_URL=postgresql://... pytest                # + DB/API tests (scratch DB, gets truncated)
+pytest -m live                                           # hit the real public data services
 ```
 
 The API tests drive the full agent loop with a scripted fake Anthropic client,
@@ -78,6 +81,7 @@ so they don't call the API.
 | `RESEND_API_KEY`, `EMAIL_FROM` | ✅ in prod | Sends the sign-in emails |
 | `DEV_LOGIN` | – | Local only: show the sign-in link instead of emailing it |
 | `AGENT_MODEL` / `SUBTASK_MODEL` / `AGENT_EFFORT` | – | Default `claude-sonnet-5-5` / `claude-haiku-5-5` / `medium` |
+| `CENSUS_API_KEY` | – | Free key from api.census.gov/data/key_signup.html; enables the demographics tool |
 | `REGRID_API_TOKEN` | – | Nationwide parcel/ownership data; else free county sources |
 | `EMBEDDINGS`, `VOYAGE_API_KEY` | – | `fastembed` (default, free) or `voyage` |
 | `PRIORITY_COUNTY` | – | Your deep-dive area (wire endpoints in `data/counties.yaml`) |

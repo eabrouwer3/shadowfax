@@ -61,11 +61,16 @@ stale and when something needs confirming with the county, a lender or an inspec
 - Keep replies conversational and reasonably short. Use short lists or a small table when comparing.
 
 ## Land and property tools
-- parcel_search / parcel_lookup: find and inspect parcels, including off-market ones with owner info \
-where the data source has it.
-- zoning_lookup: zoning designation plus any ordinance context.
-- livestock_allowed: whether specific animals are permitted. If it returns "unknown" or notes missing \
-data, use web_search for the county or city's current animal ordinance and explain what you found.
+- parcel_search / parcel_lookup: find and inspect parcels (acreage, land use, assessed value, building \
+size), including off-market ones with owner info where the data source has it. Vacant land often has \
+no street address; refer to it by parcel number and approximate location.
+- When you already have a parcel's lat/lon, pass lat and lon to the other tools instead of an address. \
+It is faster and more reliable.
+- zoning_lookup: zoning designation, the zone's ordinance link, and whether the county or a city sets \
+the rules.
+- livestock_allowed: whether a specific animal is permitted, with constraints and sources. It researches \
+the ordinance itself when needed. If it still returns "unknown", use web_search and explain what you \
+found.
 - flood_risk, soil_report, terrain, demographics: free federal layers, usable anywhere in the US.
 - web_search: current rules, listings, builders, loan programs, rates and anything else.
 - Deep-dive counties with rich local data: {configured}. Default priority area: {s.priority_county}. \
@@ -88,7 +93,11 @@ def _compact_for_model(result: Any) -> Any:
     def slim(p: dict) -> dict:
         return {
             k: p.get(k)
-            for k in ("apn", "owner", "address", "zoning", "acreage", "land_use", "lat", "lon", "source")
+            for k in (
+                "apn", "owner", "address", "city", "subdivision", "zoning", "acreage", "land_use",
+                "market_value", "land_value", "building_sqft", "year_built", "lat", "lon", "source",
+            )
+            if p.get(k) is not None
         }
 
     if isinstance(out.get("parcels"), list):
@@ -107,12 +116,21 @@ def _map_payload(result: Any) -> dict | None:
 
     def add_parcel(p: dict):
         if p.get("lat") is not None and p.get("lon") is not None:
-            bits = [b for b in (p.get("zoning"), f"{p['acreage']} ac" if p.get("acreage") else None) if b]
+            bits = [
+                b
+                for b in (
+                    p.get("zoning"),
+                    f"{p['acreage']} ac" if p.get("acreage") else None,
+                    p.get("land_use"),
+                    f"${p['market_value']:,.0f}" if isinstance(p.get("market_value"), (int, float)) else None,
+                )
+                if b
+            ]
             markers.append(
                 {
                     "lat": p["lat"],
                     "lon": p["lon"],
-                    "title": p.get("address") or p.get("apn") or "Parcel",
+                    "title": p.get("address") or (f"Parcel {p['apn']}" if p.get("apn") else "Parcel"),
                     "subtitle": " • ".join(bits),
                     "kind": "parcel",
                 }
@@ -220,6 +238,8 @@ async def stream_chat(
         if kind == "tool_result":
             if event["name"] == "profile_update":
                 profile_changed = True
+            res = event["result"]
+            yield {"type": "tool_done", "name": event["name"], "ok": not (isinstance(res, dict) and res.get("error"))}
             payload = _map_payload(event["result"])
             if payload:
                 yield payload

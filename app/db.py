@@ -108,6 +108,14 @@ CREATE TABLE IF NOT EXISTS messages (
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS messages_conversation_idx ON messages (conversation_id, id);
+
+-- Researched answers to ordinance questions (e.g. "pigs in Wasatch County A-20"),
+-- shared across households because the law is the same for everyone.
+CREATE TABLE IF NOT EXISTS ordinance_answers (
+    key         TEXT PRIMARY KEY,
+    answer      JSONB NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 """
 
 

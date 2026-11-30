@@ -15,6 +15,15 @@ import pytest
 TEST_DB = os.environ.get("TEST_DATABASE_URL")
 
 
+@pytest.fixture(autouse=True)
+async def _fresh_http_client():
+    """The shared httpx client is bound to an event loop; each test gets its own loop."""
+    yield
+    from app.clients import http
+
+    await http.aclose()
+
+
 @pytest.fixture
 async def app_client(monkeypatch):
     if not TEST_DB:

@@ -92,6 +92,7 @@ async def request_json(
     headers: dict | None = None,
     ttl: int | None = None,
     use_cache: bool = True,
+    timeout: float | None = None,
 ) -> Any:
     """Make an HTTP request and return parsed JSON, with transparent caching.
 
@@ -107,8 +108,9 @@ async def request_json(
             return cached
 
     client = _get_client()
+    extra = {"timeout": timeout} if timeout is not None else {}
     resp = await client.request(
-        method, url, params=params, json=json_body, data=data, headers=headers
+        method, url, params=params, json=json_body, data=data, headers=headers, **extra
     )
     resp.raise_for_status()
     try:

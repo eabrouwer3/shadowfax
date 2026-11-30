@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     # Infra. Postgres is required for memory, auth and conversations.
     database_url: str | None = None
     regrid_api_token: str | None = None
+    # Free key from https://api.census.gov/data/key_signup.html (required since May 2026).
+    census_api_key: str | None = None
 
     # Embeddings
     embeddings: str = "fastembed"  # "fastembed" | "voyage"
@@ -29,6 +31,9 @@ class Settings(BaseSettings):
     agent_model: str = "claude-sonnet-5-5"
     subtask_model: str = "claude-haiku-5-5"
     agent_effort: str = "medium"
+    # Ordinance research (livestock/zoning questions) uses web search; it runs on
+    # the agent model at low effort.
+    research_effort: str = "low"
 
     # Auth / email
     app_base_url: str = "http://localhost:8000"

@@ -15,7 +15,7 @@ from typing import Any
 from app.config import get_settings
 from app.counties import get_county
 from app.clients.http import request_json
-from app.tools.geo import bbox_from_point, geocode, sqft_to_acres
+from app.tools.geo import bbox_from_point, county_config_for, resolve_location, sqft_to_acres
 
 log = logging.getLogger("shadowfax.parcels")
 
@@ -58,21 +58,31 @@ def _norm(
     geometry: dict | None = None,
     source: str = "",
     extra: dict | None = None,
+    details: dict | None = None,
 ) -> dict[str, Any]:
     lat, lon = _ring_centroid(geometry)
-    return {
+    out = {
         "apn": str(apn) if apn is not None else None,
         "owner": owner,
         "address": address,
         "zoning": zoning,
         "acreage": float(acreage) if _isnum(acreage) else None,
         "land_use": land_use,
-        "lat": lat,
-        "lon": lon,
+        "lat": round(lat, 6) if lat is not None else None,
+        "lon": round(lon, 6) if lon is not None else None,
         "geometry": geometry,
         "source": source,
         "extra": extra or {},
     }
+    # Optional assessor details (market value, building size...) when the source has them.
+    for k, v in (details or {}).items():
+        if v not in (None, "", 0):
+            out[k] = v
+    return out
+
+
+# Optional assessor fields a county's field_map may provide, beyond the core ones.
+DETAIL_FIELDS = ("market_value", "land_value", "building_sqft", "year_built", "city", "subdivision")
 
 
 def _isnum(v: Any) -> bool:
@@ -143,7 +153,30 @@ def _map_arcgis_feature(feature: dict, field_map: dict) -> dict:
         geometry=feature.get("geometry"),
         source="county_arcgis",
         extra=props,
+        details={k: f(k) for k in DETAIL_FIELDS},
     )
+
+
+async def find_parcel_by_address(street: str, *, county: str | None = None) -> dict | None:
+    """Find a parcel by street address in the county's parcel layer.
+
+    `street` is the number + street part, e.g. '1144 W ROUNDY LN'. County
+    assessor data covers rural addresses that public geocoders often miss.
+    """
+    cfg = get_county(county or get_settings().priority_county)
+    arc = (cfg or {}).get("arcgis", {})
+    col = arc.get("field_map", {}).get("address")
+    if not arc.get("url") or not col:
+        return None
+    esc = street.upper().replace("'", "''")
+    try:
+        feats = await arcgis_query(
+            arc["url"], where=f"UPPER({col}) LIKE '%{esc}%'", out_fields=arc.get("out_fields", "*"), limit=2
+        )
+    except Exception:
+        log.warning("parcel address search failed for %r", street, exc_info=True)
+        return None
+    return _map_arcgis_feature(feats[0], arc.get("field_map", {})) if feats else None
 
 
 # --------------------------------------------------------------------------- #
@@ -180,7 +213,7 @@ async def _regrid_call(path: str, params: dict, limit: int) -> list[dict]:
 # Public tool functions
 # --------------------------------------------------------------------------- #
 async def parcel_search(
-    location: str,
+    location: str = "",
     *,
     min_acres: float | None = None,
     max_acres: float | None = None,
@@ -188,6 +221,8 @@ async def parcel_search(
     radius_miles: float = 10.0,
     county: str | None = None,
     limit: int = 50,
+    lat: float | None = None,
+    lon: float | None = None,
 ) -> dict[str, Any]:
     """Search parcels near a location with optional acreage/zoning filters.
 
@@ -195,15 +230,15 @@ async def parcel_search(
     configured deep-dive county for richer field mapping.
     """
     settings = get_settings()
-    geo = await geocode(location)
+    geo = await resolve_location(location, lat=lat, lon=lon, county=county)
     if not geo:
-        return {"parcels": [], "note": f"Could not geocode '{location}'."}
+        return {"parcels": [], "note": f"Could not find '{location}'. Try a town name or lat/lon."}
     bbox = bbox_from_point(geo["lat"], geo["lon"], radius_miles)
 
     parcels: list[dict] = []
     backend = "none"
 
-    cfg = get_county(county or settings.priority_county)
+    county, cfg = await county_config_for(county, geo["lat"], geo["lon"])
     if cfg and cfg.get("arcgis", {}).get("url"):
         backend = "county_arcgis"
         arc = cfg["arcgis"]
@@ -241,6 +276,7 @@ async def parcel_search(
 
     return {
         "backend": backend,
+        "county": county,
         "center": {"lat": geo["lat"], "lon": geo["lon"], "name": geo["display_name"]},
         "count": len(parcels),
         "parcels": parcels[:limit],
@@ -249,7 +285,12 @@ async def parcel_search(
 
 
 async def parcel_lookup(
-    *, address: str | None = None, apn: str | None = None, county: str | None = None
+    *,
+    address: str | None = None,
+    apn: str | None = None,
+    county: str | None = None,
+    lat: float | None = None,
+    lon: float | None = None,
 ) -> dict[str, Any]:
     """Look up a single parcel by address (or APN within a configured county)."""
     settings = get_settings()
@@ -266,11 +307,12 @@ async def parcel_lookup(
             if feats:
                 return {"parcel": _map_arcgis_feature(feats[0], fm), "backend": "county_arcgis"}
 
-    if address:
-        geo = await geocode(address)
+    if address or (lat is not None and lon is not None):
+        geo = await resolve_location(address, lat=lat, lon=lon, county=county)
         if not geo:
-            return {"parcel": None, "note": f"Could not geocode '{address}'."}
+            return {"parcel": None, "note": f"Could not find '{address}'. Try lat/lon or the APN."}
         pt = (geo["lat"], geo["lon"])
+        county, cfg = await county_config_for(county, *pt)
         if settings.regrid_api_token:
             res = await _regrid_call("parcels/point", {"lat": pt[0], "lon": pt[1]}, 1)
             if res:

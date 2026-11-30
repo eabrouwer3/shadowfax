@@ -42,6 +42,9 @@ async def search_kb(query: str, *, k: int = 5, county: str | None = None) -> lis
     if not has_vector():
         return []
     pool = get_pool()
+    # Skip embedding (which loads a ~100 MB model) when the knowledge base is empty.
+    if not await pool.fetchval("SELECT EXISTS (SELECT 1 FROM kb_chunks)"):
+        return []
     qvec = _vec_literal(await embed_query(query))
 
     async def run(where_county: str | None):

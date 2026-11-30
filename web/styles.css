@@ -59,6 +59,7 @@ button { font: inherit; color: inherit; }
 .msg.bot table { border-collapse: collapse; font-size: 13.5px; }
 .msg.bot th, .msg.bot td { border: 1px solid var(--edge); padding: 4px 8px; text-align: left; }
 .tool { align-self: flex-start; color: var(--muted); font-size: 12px; font-style: italic; }
+.tool.failed { color: var(--error); }
 #composer { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--edge); }
 #input { flex: 1; resize: none; background: #0d1211; color: var(--text);
   border: 1px solid var(--edge); border-radius: 10px; padding: 9px 11px; font: inherit; }

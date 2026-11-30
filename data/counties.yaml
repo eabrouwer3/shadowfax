@@ -18,8 +18,8 @@
 # property class (land use) and market value — but they DO NOT include owner name
 # or a zoning code. So:
 #   * off-market ownership in Utah needs REGRID_API_TOKEN, and
-#   * zoning is answered via the web_search tool + the RAG knowledge base
-#     (ingest the county/municipal code with `python -m app.rag.ingest`).
+#   * zoning comes from a separate county zoning layer where one is wired
+#     (Wasatch below), else the web_search tool + the RAG knowledge base.
 #
 # HOW TO WIRE ANOTHER COUNTY (outside Utah)
 # -----------------------------------------
@@ -42,7 +42,23 @@ counties:
         address: "PARCEL_ADD"
         acreage: "PARCEL_ACRES"
         land_use: "PROP_CLASS"
-        # owner / zoning: not present in Utah LIR (see note above)
+        market_value: "TOTAL_MKT_VALUE"
+        land_value: "LAND_MKT_VALUE"
+        building_sqft: "BLDG_SQFT"
+        year_built: "BUILT_YR"
+        city: "PARCEL_CITY"
+        subdivision: "SUBDIV_NAME"
+        # owner: not present in Utah LIR (see note above)
+    # County zoning (unincorporated areas). Inside cities it returns "MUNI";
+    # those zones are set by the city (Heber City, Midway...).
+    zoning_arcgis:
+      url: "https://maps.wasatch.utah.gov/arcgis/rest/services/MapLayers/Zoning/MapServer/33"
+      out_fields: "ZONE_,NAME,OVERLAY,LINK"
+      municipal_values: ["MUNI"]
+      field_map:
+        zoning: "ZONE_"
+        description: "NAME"
+        ordinance_url: "LINK"
 
   "Salt Lake County, UT":
     arcgis:
@@ -53,10 +69,47 @@ counties:
         address: "PARCEL_ADD"
         acreage: "PARCEL_ACRES"
         land_use: "PROP_CLASS"
+        market_value: "TOTAL_MKT_VALUE"
+        land_value: "LAND_MKT_VALUE"
+        building_sqft: "BLDG_SQFT"
+        year_built: "BUILT_YR"
+        city: "PARCEL_CITY"
+        subdivision: "SUBDIV_NAME"
+
+  "Summit County, UT":
+    arcgis:
+      url: "https://services1.arcgis.com/99lidPhWCzftIe9K/arcgis/rest/services/Parcels_Summit_LIR/FeatureServer/0"
+      out_fields: "*"
+      field_map:
+        apn: "PARCEL_ID"
+        address: "PARCEL_ADD"
+        acreage: "PARCEL_ACRES"
+        land_use: "PROP_CLASS"
+        market_value: "TOTAL_MKT_VALUE"
+        land_value: "LAND_MKT_VALUE"
+        building_sqft: "BLDG_SQFT"
+        year_built: "BUILT_YR"
+        city: "PARCEL_CITY"
+        subdivision: "SUBDIV_NAME"
+
+  "Utah County, UT":
+    arcgis:
+      url: "https://services1.arcgis.com/99lidPhWCzftIe9K/arcgis/rest/services/Parcels_Utah_LIR/FeatureServer/0"
+      out_fields: "*"
+      field_map:
+        apn: "PARCEL_ID"
+        address: "PARCEL_ADD"
+        acreage: "PARCEL_ACRES"
+        land_use: "PROP_CLASS"
+        market_value: "TOTAL_MKT_VALUE"
+        land_value: "LAND_MKT_VALUE"
+        building_sqft: "BLDG_SQFT"
+        year_built: "BUILT_YR"
+        city: "PARCEL_CITY"
+        subdivision: "SUBDIV_NAME"
+
 
   # ----- Other Utah counties: copy a block above and swap the county name in -----
-  # "Summit County, UT":   Parcels_Summit_LIR
-  # "Utah County, UT":     Parcels_Utah_LIR
   # "Davis County, UT":    Parcels_Davis_LIR
   # (same field_map; verify the service name resolves with the curl above)
 
